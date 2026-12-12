@@ -19,14 +19,15 @@ class DebtViewModel(app: Application) : AndroidViewModel(app) {
     val debts: StateFlow<List<Debt>> =
         dao.all().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun add(name: String, phone: String, description: String, amount: Long) {
+    fun add(name: String, phone: String, description: String, amount: Long, isPayment: Boolean = false) {
         viewModelScope.launch {
             dao.insert(
                 Debt(
                     debtorName = name.trim(),
                     phone = phone.trim(),
                     description = description.trim(),
-                    amount = amount
+                    amount = amount,
+                    isPayment = isPayment
                 )
             )
         }

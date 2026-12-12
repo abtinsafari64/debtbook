@@ -17,6 +17,11 @@ import java.io.FileOutputStream
 
 object InvoiceHelper {
 
+    private fun entryText(d: Debt): String =
+        if (!d.isPayment) d.description
+        else if (d.description == "پرداخت") "پرداخت"
+        else "پرداخت: ${d.description}"
+
     private const val PAGE_W = 595
     private const val PAGE_H = 842
     private const val MARGIN = 40
@@ -69,7 +74,7 @@ object InvoiceHelper {
 
         for (d in debts) {
             val layout = StaticLayout.Builder
-                .obtain(d.description, 0, d.description.length, textPaint, descWidth)
+                .obtain(entryText(d), 0, entryText(d).length, textPaint, descWidth)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setTextDirection(TextDirectionHeuristics.RTL)
                 .build()
@@ -95,13 +100,13 @@ object InvoiceHelper {
 
             y += rowH
             canvas.drawLine(MARGIN.toFloat(), y - 6f, right, y - 6f, linePaint)
-            total += d.amount
+            total += if (d.isPayment) -d.amount else d.amount
         }
 
         y += 14f
         boldPaint.textSize = 15f
         boldPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("جمع کل: ${Fmt.money(total)}", right, y, boldPaint)
+        canvas.drawText("مانده بدهی: ${Fmt.money(total)}", right, y, boldPaint)
 
         doc.finishPage(page)
 
@@ -118,9 +123,9 @@ object InvoiceHelper {
         sb.append("بدهکار: ").append(name).append("\n")
         sb.append("تاریخ: ").append(Fmt.date(System.currentTimeMillis())).append("\n\n")
         debts.forEachIndexed { i, d ->
-            sb.append("${i + 1}. ${d.description} — ${Fmt.money(d.amount)} (${Fmt.date(d.createdAt)})\n")
+            sb.append("${i + 1}. ${entryText(d)} —${Fmt.money(d.amount)} (${Fmt.date(d.createdAt)})\n")
         }
-        sb.append("\nجمع کل: ").append(Fmt.money(debts.sumOf { it.amount }))
+        sb.append("\nمانده بدهی: ").append(Fmt.money(debts.balance()))
         return sb.toString()
     }
 

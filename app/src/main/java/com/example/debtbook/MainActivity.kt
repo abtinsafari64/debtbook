@@ -27,8 +27,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,7 +74,8 @@ class MainActivity : ComponentActivity() {
 fun AppRoot(vm: DebtViewModel = viewModel()) {
     val debts by vm.debts.collectAsState()
     var selected by remember { mutableStateOf<String?>(null) }
-    var showAdd by remember { mutableStateOf(false) }
+    // null = بسته، false = ثبت بدهی، true = ثبت پرداخت
+    var dialog by remember { mutableStateOf<Boolean?>(null) }
 
     BackHandler(enabled = selected != null) { selected = null }
 
@@ -83,30 +84,31 @@ fun AppRoot(vm: DebtViewModel = viewModel()) {
         DebtorListScreen(
             debts = debts,
             onOpen = { selected = it },
-            onAdd = { showAdd = true }
+            onAdd = { dialog = false }
         )
     } else {
         DebtorDetailScreen(
             name = name,
             debts = debts.filter { it.debtorName == name },
             onBack = { selected = null },
-            onAdd = { showAdd = true },
-            onToggle = vm::togglePaid,
+            onAddDebt = { dialog = false },
+            onAddPayment = { dialog = true },
             onDelete = vm::delete
         )
     }
 
-    if (showAdd) {
+    dialog?.let { isPayment ->
         val phoneHint = debts.firstOrNull { it.debtorName == name && it.phone.isNotBlank() }?.phone ?: ""
-        AddDebtDialog(
+        AddEntryDialog(
+            isPayment = isPayment,
             initialName = name ?: "",
             initialPhone = phoneHint,
             nameLocked = name != null,
             knownNames = debts.map { it.debtorName }.distinct(),
-            onDismiss = { showAdd = false },
+            onDismiss = { dialog = null },
             onSave = { n, p, d, a ->
-                vm.add(n, p, d, a)
-                showAdd = false
+                vm.add(n, p, d, a, isPayment)
+                dialog = null
             }
         )
     }
@@ -120,13 +122,13 @@ fun DebtorListScreen(
     onAdd: () -> Unit
 ) {
     val groups = debts.groupBy { it.debtorName }
-    val totalUnpaid = debts.filter { !it.isPaid }.sumOf { it.amount }
+    val total = debts.balance()
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("دفتر بدهی") }) },
         floatingActionButton = {
             FloatingActionButton(onClick = onAdd) {
-                Icon(Icons.Default.Add, contentDescription = "ثبت بدهی جدید")
+                Icon(Icons.Default.Add, contentDescription = "ثبت بدهکار جدید")
             }
         }
     ) { padding ->
@@ -139,7 +141,7 @@ fun DebtorListScreen(
                     Text("مجموع طلب‌های وصول‌نشده")
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        Fmt.money(totalUnpaid),
+                        Fmt.money(if (total < 0) 0 else total),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -157,7 +159,7 @@ fun DebtorListScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(groups.entries.toList(), key = { it.key }) { (name, list) ->
-                        val unpaid = list.filter { !it.isPaid }.sumOf { it.amount }
+                        val remaining = list.balance()
                         Card(
                             modifier = Modifier.fillMaxWidth().clickable { onOpen(name) }
                         ) {
@@ -173,9 +175,9 @@ fun DebtorListScreen(
                                     )
                                 }
                                 Text(
-                                    if (unpaid == 0L) "تسویه شده" else Fmt.money(unpaid),
+                                    if (remaining <= 0L) "تسویه شده" else Fmt.money(remaining),
                                     fontWeight = FontWeight.Bold,
-                                    color = if (unpaid == 0L) MaterialTheme.colorScheme.primary
+                                    color = if (remaining <= 0L) MaterialTheme.colorScheme.primary
                                     else MaterialTheme.colorScheme.error
                                 )
                             }
@@ -193,13 +195,13 @@ fun DebtorDetailScreen(
     name: String,
     debts: List<Debt>,
     onBack: () -> Unit,
-    onAdd: () -> Unit,
-    onToggle: (Debt) -> Unit,
+    onAddDebt: () -> Unit,
+    onAddPayment: () -> Unit,
     onDelete: (Debt) -> Unit
 ) {
     val context = LocalContext.current
-    val unpaidList = debts.filter { !it.isPaid }.sortedBy { it.createdAt }
-    val unpaidTotal = unpaidList.sumOf { it.amount }
+    val activeList = debts.filter { !it.isPaid }.sortedBy { it.createdAt }
+    val remaining = activeList.balance()
     val phone = debts.firstOrNull { it.phone.isNotBlank() }?.phone ?: ""
     var toDelete by remember { mutableStateOf<Debt?>(null) }
 
@@ -213,11 +215,6 @@ fun DebtorDetailScreen(
                     }
                 }
             )
-        },
-        floatingActionButton = {
-            FloatingActionButton(onClick = onAdd) {
-                Icon(Icons.Default.Add, contentDescription = "افزودن بدهی")
-            }
         }
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
@@ -228,15 +225,25 @@ fun DebtorDetailScreen(
                 Column(Modifier.padding(16.dp)) {
                     Text("مانده بدهی")
                     Text(
-                        Fmt.money(unpaidTotal),
+                        if (remaining <= 0L) "تسویه شده" else Fmt.money(remaining),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
                     if (phone.isNotBlank()) Text("تلفن: $phone", style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(12.dp))
                     Row {
-                        Button(
-                            onClick = { InvoiceHelper.sharePdf(context, name, unpaidList) },
+                        Button(onClick = onAddDebt, modifier = Modifier.weight(1f)) {
+                            Text("ثبت بدهی")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        FilledTonalButton(onClick = onAddPayment, modifier = Modifier.weight(1f)) {
+                            Text("ثبت پرداخت")
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row {
+                        OutlinedButton(
+                            onClick = { InvoiceHelper.sharePdf(context, name, activeList) },
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null)
@@ -246,7 +253,7 @@ fun DebtorDetailScreen(
                         if (phone.isNotBlank()) {
                             Spacer(Modifier.width(8.dp))
                             OutlinedButton(
-                                onClick = { InvoiceHelper.sendSms(context, name, phone, unpaidList) },
+                                onClick = { InvoiceHelper.sendSms(context, name, phone, activeList) },
                                 modifier = Modifier.weight(1f)
                             ) { Text("پیامک") }
                         }
@@ -261,11 +268,17 @@ fun DebtorDetailScreen(
                 items(debts, key = { it.id }) { d ->
                     Card(Modifier.fillMaxWidth()) {
                         Row(
-                            Modifier.padding(8.dp).fillMaxWidth(),
+                            Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Checkbox(checked = d.isPaid, onCheckedChange = { onToggle(d) })
                             Column(Modifier.weight(1f)) {
+                                Text(
+                                    if (d.isPayment) "پرداخت" else "بدهی",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (d.isPayment) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.error
+                                )
                                 Text(
                                     d.description,
                                     textDecoration = if (d.isPaid) TextDecoration.LineThrough else null
@@ -288,7 +301,7 @@ fun DebtorDetailScreen(
     toDelete?.let { d ->
         AlertDialog(
             onDismissRequest = { toDelete = null },
-            title = { Text("حذف بدهی") },
+            title = { Text("حذف") },
             text = { Text("این مورد حذف شود؟") },
             confirmButton = {
                 TextButton(onClick = { onDelete(d); toDelete = null }) { Text("حذف") }
@@ -301,7 +314,8 @@ fun DebtorDetailScreen(
 }
 
 @Composable
-fun AddDebtDialog(
+fun AddEntryDialog(
+    isPayment: Boolean,
     initialName: String,
     initialPhone: String,
     nameLocked: Boolean,
@@ -321,7 +335,7 @@ fun AddDebtDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("ثبت بدهی جدید") },
+        title = { Text(if (isPayment) "ثبت پرداخت" else "ثبت بدهی") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -338,23 +352,25 @@ fun AddDebtDialog(
                         }
                     }
                 }
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = { phone = it },
-                    label = { Text("شماره تماس (اختیاری)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
-                )
+                if (!isPayment) {
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it },
+                        label = { Text("شماره تماس (اختیاری)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+                    )
+                }
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("توضیحات بدهی") },
+                    label = { Text(if (isPayment) "توضیحات (اختیاری)" else "توضیحات بدهی") },
                     minLines = 2
                 )
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { amountText = it },
-                    label = { Text("مبلغ (تومان)") },
+                    label = { Text(if (isPayment) "مبلغ پرداختی (تومان)" else "مبلغ (تومان)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
@@ -366,9 +382,14 @@ fun AddDebtDialog(
                 val amount = Fmt.parseAmount(amountText)
                 when {
                     name.isBlank() -> error = "نام بدهکار را وارد کنید"
-                    description.isBlank() -> error = "توضیحات را وارد کنید"
+                    !isPayment && description.isBlank() -> error = "توضیحات را وارد کنید"
                     amount == null || amount <= 0 -> error = "مبلغ معتبر وارد کنید"
-                    else -> onSave(name, phone, description, amount)
+                    else -> onSave(
+                        name,
+                        phone,
+                        if (description.isBlank()) "پرداخت" else description,
+                        amount
+                    )
                 }
             }) { Text("ذخیره") }
         },
