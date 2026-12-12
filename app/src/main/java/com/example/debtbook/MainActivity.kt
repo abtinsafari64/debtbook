@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -60,8 +63,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.parseColor("#0F766E")
         setContent {
-            MaterialTheme {
+            AppTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     AppRoot()
                 }
@@ -106,8 +110,8 @@ fun AppRoot(vm: DebtViewModel = viewModel()) {
             nameLocked = name != null,
             knownNames = debts.map { it.debtorName }.distinct(),
             onDismiss = { dialog = null },
-            onSave = { n, p, d, a ->
-                vm.add(n, p, d, a, isPayment)
+            onSave = { n, p, d, a, t ->
+                vm.add(n, p, d, a, isPayment, t)
                 dialog = null
             }
         )
@@ -125,7 +129,15 @@ fun DebtorListScreen(
     val total = debts.balance()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("دفتر بدهی") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("دفتر بدهی", fontWeight = FontWeight.Bold) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            )
+        },
         floatingActionButton = {
             FloatingActionButton(onClick = onAdd) {
                 Icon(Icons.Default.Add, contentDescription = "ثبت بدهکار جدید")
@@ -208,7 +220,12 @@ fun DebtorDetailScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(name) },
+                title = { Text(name, fontWeight = FontWeight.Bold) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimary,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
@@ -321,8 +338,12 @@ fun AddEntryDialog(
     nameLocked: Boolean,
     knownNames: List<String>,
     onDismiss: () -> Unit,
-    onSave: (name: String, phone: String, description: String, amount: Long) -> Unit
+    onSave: (name: String, phone: String, description: String, amount: Long, createdAt: Long) -> Unit
 ) {
+    val today = remember { Fmt.todayJalali() }
+    var yearText by remember { mutableStateOf(today.first) }
+    var monthText by remember { mutableStateOf(today.second) }
+    var dayText by remember { mutableStateOf(today.third) }
     var name by remember { mutableStateOf(initialName) }
     var phone by remember { mutableStateOf(initialPhone) }
     var description by remember { mutableStateOf("") }
@@ -337,7 +358,10 @@ fun AddEntryDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (isPayment) "ثبت پرداخت" else "ثبت بدهی") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -369,26 +393,60 @@ fun AddEntryDialog(
                 )
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it },
+                    onValueChange = { amountText = Fmt.groupInput(it) },
                     label = { Text(if (isPayment) "مبلغ پرداختی (تومان)" else "مبلغ (تومان)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
+                Text("تاریخ (شمسی)", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = yearText,
+                        onValueChange = { yearText = it.take(4) },
+                        label = { Text("سال") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1.4f)
+                    )
+                    OutlinedTextField(
+                        value = monthText,
+                        onValueChange = { monthText = it.take(2) },
+                        label = { Text("ماه") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = dayText,
+                        onValueChange = { dayText = it.take(2) },
+                        label = { Text("روز") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
             TextButton(onClick = {
                 val amount = Fmt.parseAmount(amountText)
+                val time = Fmt.jalaliToMillis(
+                    Fmt.parseAmount(yearText),
+                    Fmt.parseAmount(monthText),
+                    Fmt.parseAmount(dayText)
+                )
                 when {
                     name.isBlank() -> error = "نام بدهکار را وارد کنید"
                     !isPayment && description.isBlank() -> error = "توضیحات را وارد کنید"
                     amount == null || amount <= 0 -> error = "مبلغ معتبر وارد کنید"
+                    time == null -> error = "تاریخ معتبر نیست (مثلاً ۱۴۰۵ / ۹ / ۲۱)"
                     else -> onSave(
                         name,
                         phone,
                         if (description.isBlank()) "پرداخت" else description,
-                        amount
+                        amount,
+                        time
                     )
                 }
             }) { Text("ذخیره") }
