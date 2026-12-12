@@ -39,6 +39,10 @@ class DebtViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { dao.update(debt.copy(isPaid = !debt.isPaid)) }
     }
 
+    fun renameDebtor(oldName: String, newName: String, phone: String) {
+        viewModelScope.launch { dao.renameDebtor(oldName, newName.trim(), phone.trim()) }
+    }
+
     fun delete(debt: Debt) {
         viewModelScope.launch { dao.delete(debt) }
     }

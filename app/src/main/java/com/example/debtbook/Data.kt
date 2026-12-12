@@ -46,6 +46,9 @@ interface DebtDao {
 
     @Delete
     suspend fun delete(debt: Debt)
+
+    @Query("UPDATE debts SET debtorName = :newName, phone = :phone WHERE debtorName = :oldName")
+    suspend fun renameDebtor(oldName: String, newName: String, phone: String)
 }
 
 private val MIGRATION_1_2 = object : Migration(1, 2) {

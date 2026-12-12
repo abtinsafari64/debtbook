@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.ui.res.stringResource
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -80,6 +82,7 @@ fun AppRoot(vm: DebtViewModel = viewModel()) {
     var selected by remember { mutableStateOf<String?>(null) }
     // null = بسته، false = ثبت بدهی، true = ثبت پرداخت
     var dialog by remember { mutableStateOf<Boolean?>(null) }
+    var showEdit by remember { mutableStateOf(false) }
 
     BackHandler(enabled = selected != null) { selected = null }
 
@@ -97,7 +100,22 @@ fun AppRoot(vm: DebtViewModel = viewModel()) {
             onBack = { selected = null },
             onAddDebt = { dialog = false },
             onAddPayment = { dialog = true },
+            onEdit = { showEdit = true },
             onDelete = vm::delete
+        )
+    }
+
+    if (showEdit && name != null) {
+        val currentPhone = debts.firstOrNull { it.debtorName == name && it.phone.isNotBlank() }?.phone ?: ""
+        EditDebtorDialog(
+            name = name,
+            phone = currentPhone,
+            onDismiss = { showEdit = false },
+            onSave = { newName, newPhone ->
+                vm.renameDebtor(name, newName, newPhone)
+                selected = newName
+                showEdit = false
+            }
         )
     }
 
@@ -131,7 +149,7 @@ fun DebtorListScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("دفتر بدهی", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     titleContentColor = MaterialTheme.colorScheme.onPrimary
@@ -209,6 +227,7 @@ fun DebtorDetailScreen(
     onBack: () -> Unit,
     onAddDebt: () -> Unit,
     onAddPayment: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: (Debt) -> Unit
 ) {
     val context = LocalContext.current
@@ -221,10 +240,16 @@ fun DebtorDetailScreen(
         topBar = {
             TopAppBar(
                 title = { Text(name, fontWeight = FontWeight.Bold) },
+                actions = {
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Default.Edit, contentDescription = "ویرایش")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     titleContentColor = MaterialTheme.colorScheme.onPrimary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimary,
+                    actionIconContentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -449,6 +474,48 @@ fun AddEntryDialog(
                         time
                     )
                 }
+            }) { Text("ذخیره") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } }
+    )
+}
+
+@Composable
+fun EditDebtorDialog(
+    name: String,
+    phone: String,
+    onDismiss: () -> Unit,
+    onSave: (name: String, phone: String) -> Unit
+) {
+    var newName by remember { mutableStateOf(name) }
+    var newPhone by remember { mutableStateOf(phone) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ویرایش بدهکار") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("نام بدهکار") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = newPhone,
+                    onValueChange = { newPhone = it },
+                    label = { Text("شماره تماس") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (newName.isBlank()) error = "نام بدهکار را وارد کنید"
+                else onSave(newName.trim(), newPhone.trim())
             }) { Text("ذخیره") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } }
